@@ -1,0 +1,9 @@
+results/
+bin/
+venv/
+*.log
+*.png
+*.gif
+.python-version
+out/
+progress/
