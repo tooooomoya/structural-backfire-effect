@@ -5,6 +5,9 @@ import constants.Const;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class Writer {
 
@@ -242,10 +245,10 @@ public class Writer {
     }
 
     private void writeBuffer(StringBuilder buf, String filePath) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(filePath, false))) {
-            pw.print(buf);
+        try {
+            Files.writeString(Path.of(filePath), buf);
         } catch (IOException e) {
-            e.printStackTrace();
+            throw new UncheckedIOException("Failed to write " + filePath, e);
         }
     }
 

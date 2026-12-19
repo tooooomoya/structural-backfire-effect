@@ -2,8 +2,10 @@ package admin;
 
 import agent.*;
 import constants.Const;
+import java.io.IOException;
 import java.util.*;
 import rand.randomGenerator;
+import writer.FeedTrace;
 
 public class AdminOptim {
     private int n;
@@ -93,16 +95,24 @@ public class AdminOptim {
         recommendPostQueue.add(post);
     }
 
-    public void AdminFeedback(int userId, Agent[] agentSet) {
-        List<Post> tempFeed = new ArrayList<>();
-        for (Post post : agentSet[userId].getPostCash().getAllPosts()) {
-            if (!agentSet[userId].getUnfollowList()[post.getPostUserId()]) {
-                tempFeed.add(post);
+    public void AdminFeedback(int userId, Agent[] agentSet, int step, FeedTrace trace)
+            throws IOException {
+        Agent viewer = agentSet[userId];
+        PostCash buffer = viewer.getPostCash();
+        List<PostCash.Delivery> tempFeed = new ArrayList<>();
+        for (int i = 0; i < buffer.getSize(); i++) {
+            PostCash.Delivery delivery = buffer.getDelivery(i);
+            if (!viewer.getUnfollowList()[delivery.post().getPostUserId()]) {
+                tempFeed.add(delivery);
             }
         }
         Collections.shuffle(tempFeed, randomGenerator.get());
-        for (Post post : tempFeed) {
-            agentSet[userId].addPostToFeed(post);
+        boolean traceStep = trace != null && step >= FeedTrace.FIRST_STEP;
+        for (PostCash.Delivery delivery : tempFeed) {
+            viewer.addPostToFeed(delivery.post());
+            if (traceStep) {
+                trace.recordRead(step, viewer, delivery);
+            }
         }
     }
 

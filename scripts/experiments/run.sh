@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$PROJ"
+
 cleanup() {
     echo "Interrupted. Cleaning up..."
     pkill -f OpinionDynamics || true
@@ -8,9 +11,6 @@ cleanup() {
 }
 trap cleanup SIGINT SIGTERM
 
-# ================================
-# 1. compile
-# ================================
 echo "Compiling Java sources..."
 
 LIBCP="$(find lib -name '*.jar' 2>/dev/null | tr '\n' ':')bin"

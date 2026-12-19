@@ -1,18 +1,8 @@
 #!/bin/bash
-# Recomputes connectivity_5000step.csv for all conditions where it is missing.
-#
-# Strategy:
-#   For each missing condition —
-#     1. Restore its config.yaml from results/summary/.../config.yaml
-#     2. Re-run the Java simulation for only the previously selected seeds
-#        (read from selected_seeds.json — ~50 seeds instead of all 100)
-#     3. Run compute_connectivity.py to write the missing CSV
-#     4. Clean up raw results before the next condition
-#
-# Run from the project root:  bash rerun_connectivity.sh
+# Recompute missing connectivity_5000step.csv files.
 set -euo pipefail
 
-PROJ="$(cd "$(dirname "$0")" && pwd)"
+PROJ="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$PROJ"
 
 MAX_PARALLEL=10
@@ -104,7 +94,7 @@ for s in d['selected']:
     done | xargs -n 2 -P "$MAX_PARALLEL" bash -c 'run_one "$1" "$2"' _
 
     echo "  Simulations done. Computing connectivity..."
-    python3 compute_connectivity.py "$dest_dir"
+    python3 "$PROJ/scripts/analysis/compute_connectivity.py" "$dest_dir"
 
     echo "$IDX" > "$PROGRESS_DIR/completed.txt"
 

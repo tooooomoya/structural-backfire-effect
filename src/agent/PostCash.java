@@ -3,13 +3,15 @@ package agent;
 import rand.randomGenerator;
 
 public class PostCash {
+    public record Delivery(Post post, int senderId) {}
+
     private int maxNumOfPostCash;
-    private Post[] postQueue;
+    private Delivery[] postQueue;
     private int size;
 
     public PostCash(int maxNumOfPostCash){
         this.maxNumOfPostCash = maxNumOfPostCash;
-        this.postQueue = new Post[maxNumOfPostCash];
+        this.postQueue = new Delivery[maxNumOfPostCash];
         this.size = 0;
     }
 
@@ -23,27 +25,27 @@ public class PostCash {
     public void shuffle() {
         for (int i = size - 1; i > 0; i--) {
             int j = randomGenerator.get().nextInt(i + 1);
-            Post temp = postQueue[i];
+            Delivery temp = postQueue[i];
             postQueue[i] = postQueue[j];
             postQueue[j] = temp;
         }
     }
     
 
-    public void addPost(Post post) {
+    public void addPost(Delivery delivery) {
         if (size < maxNumOfPostCash) {
-            postQueue[size] = post;
+            postQueue[size] = delivery;
             size++;
         } else {
             // LIFO
             for (int i = 1; i < maxNumOfPostCash; i++) {
                 postQueue[i - 1] = postQueue[i];
             }
-            postQueue[maxNumOfPostCash - 1] = post;
+            postQueue[maxNumOfPostCash - 1] = delivery;
         }
     }
 
-    public Post getPost(int index) {
+    public Delivery getDelivery(int index) {
         if (index < 0 || index >= size) {
             throw new IndexOutOfBoundsException("Index out of range.");
         }
@@ -54,9 +56,4 @@ public class PostCash {
         return size;
     }
 
-    public Post[] getAllPosts() {
-        Post[] currentPosts = new Post[size];
-        System.arraycopy(postQueue, 0, currentPosts, 0, size);
-        return currentPosts;
-    }
 }

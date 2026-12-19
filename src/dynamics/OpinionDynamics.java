@@ -5,6 +5,9 @@ import agent.*;
 import analysis.*;
 import constants.Const;
 import gephi.*;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -17,6 +20,7 @@ import config.SimConfig;
 import network.*;
 import rand.randomGenerator;
 import writer.Writer;
+import writer.FeedTrace;
 
 public class OpinionDynamics {
     private final int t = Const.MAX_SIMULATION_STEP;
@@ -33,6 +37,7 @@ public class OpinionDynamics {
     private double connectionProbability = Const.CONNECTION_PROB_OF_RANDOM_NW;
     private AdminOptim admin;
     private int[][] repostNetwork;
+    private BufferedWriter targetTrace; // per-step trace of the manipulation target (opened at onset)
 
     // constructor
     public OpinionDynamics() {
@@ -97,6 +102,15 @@ public class OpinionDynamics {
             Const.OPINION_PREVALENCE   = cfg.getTopDouble("epsilon_s",     Const.OPINION_PREVALENCE);
             Const.DELTA_PP             = cfg.getTopDouble("delta_rho",     Const.DELTA_PP);
             Const.BC_DEC_RATE          = cfg.getTopDouble("delta_epsilon",  Const.BC_DEC_RATE);
+            // manipulation ablation settings (defaults = submitted model)
+            Const.MANIP_SHIFT     = Boolean.parseBoolean(cfg.getTopString("manip_shift", String.valueOf(Const.MANIP_SHIFT)));
+            Const.MANIP_RHO_MODE  = Const.RhoMode.valueOf(cfg.getTopString("manip_rho_mode", Const.MANIP_RHO_MODE.name()).toUpperCase());
+            Const.MANIP_RHO_VALUE = cfg.getTopDouble("manip_rho_value", Const.MANIP_RHO_VALUE);
+            Const.MANIP_DELTA     = cfg.getTopDouble("manip_delta",     Const.MANIP_DELTA);
+            System.out.println("[CONFIG] manip_shift=" + Const.MANIP_SHIFT
+                    + " manip_rho_mode=" + Const.MANIP_RHO_MODE
+                    + " manip_rho_value=" + Const.MANIP_RHO_VALUE
+                    + " manip_delta=" + Const.MANIP_DELTA);
             System.out.println("[CONFIG] mu=" + Const.INITIAL_STUBBORNNESS
                     + " epsilon_s=" + Const.OPINION_PREVALENCE
                     + " delta_rho=" + Const.DELTA_PP
@@ -133,7 +147,7 @@ public class OpinionDynamics {
     }
 
     // main part of the experimental dynamics
-    public void evolve() {
+    public void evolve(FeedTrace feedTrace) throws IOException {
         this.ASChecker = new AssertionCheck(agentSet, network, agentNum, t);
         ExpIntervention expIntervention = new ExpIntervention(agentNum, admin.getAdjacencyMatrix());
 
@@ -186,7 +200,12 @@ public class OpinionDynamics {
                 for (int userId : targetUsers) {
                     agentSet[userId].setTarget();
                 }
+                if (feedTrace != null && !targetUsers.isEmpty()) {
+                    feedTrace.recordOnset(agentSet, targetUsers.get(0));
+                }
+                openTargetTrace();
             }
+            boolean[] targetPosted = new boolean[agentNum]; // which targets posted at this step
 
             for (Agent agent : shuffledAgents) {
                 int agentId = agent.getId();
@@ -200,7 +219,7 @@ public class OpinionDynamics {
                 agent.setUsed();
 
                 // admin sets user's feed
-                admin.AdminFeedback(agentId, agentSet);
+                admin.AdminFeedback(agentId, agentSet, step, feedTrace);
                 if (!agent.getTarget()) analyzer.setFeedMap(agent);
                 agent.updatePostProb();
 
@@ -208,8 +227,9 @@ public class OpinionDynamics {
                 List<Post> repostedPostList = agent.repost();
                 for (Post repostedPost : repostedPostList) {
                     repostNetwork[agentId][repostedPost.getPostUserId()]++;
+                    PostCash.Delivery delivery = new PostCash.Delivery(repostedPost, agentId);
                     for (int followerId : admin.getFollowers(agentId)) {
-                        agentSet[followerId].addToPostCash(repostedPost);
+                        agentSet[followerId].addToPostCash(delivery);
                     }
                     agentSet[repostedPost.getPostUserId()].receiveLike();
                 }
@@ -219,16 +239,22 @@ public class OpinionDynamics {
 
                 /////// unfollow
                 int unfollowedId = agent.unfollow();
+                if (feedTrace != null && unfollowedId >= 0 && agentSet[unfollowedId].getTarget()) {
+                    feedTrace.recordUnfollow(step, agentId, unfollowedId);
+                }
 
                 /////// post
                 if (randomGenerator.get().nextDouble() < agent.getPostProb()) {
                     Post post = agent.makePost(step);
+                    PostCash.Delivery delivery = new PostCash.Delivery(post, agentId);
                     for (int followerId : admin.getFollowers(agentId)) {
-                        agentSet[followerId].addToPostCash(post);
+                        agentSet[followerId].addToPostCash(delivery);
                     }
                     if (!agent.getTarget()) {
                         writer.setPostBins(post);
                         analyzer.setPostCash(post);
+                    } else {
+                        targetPosted[agentId] = true;
                     }
                     postList.add(post);
                 }
@@ -278,6 +304,9 @@ public class OpinionDynamics {
             writer.setPostProbMeanArray(analyzer.getPostProbMeanArray());
             writer.write();
 
+            writeTargetTrace(step, targetPosted);
+            if (step % 1000 == 0 && step >= 19000) writeAgentSnapshot(step);
+
             if (earlyStop) {
                 System.out.println("[STOP] No manipulation target found; halting simulation at step " + step + ".");
                 break;
@@ -285,9 +314,94 @@ public class OpinionDynamics {
         }
 
         writer.flush(); // flush final partial batch
+        closeTargetTrace();
     }
 
-    public static void main(String[] args) {
+    // ── target trace: per-step state/exposure of the manipulation target ──────────────
+    // posted           : 1 if the target posted at this step
+    // n_followers      : current follower count
+    // n_followers_opp  : followers whose opinion lies on the opposite side of 0 from the target direction
+    // These allow the realised exposure of the opposing camp (posted x n_followers_opp) to be
+    // compared across ablation conditions, independent of the nominal posting probability.
+    private void openTargetTrace() {
+        try {
+            targetTrace = Files.newBufferedWriter(Path.of(folerPath, "target_trace.csv"));
+            targetTrace.write("step,target_id,opinion,postProb,posted,n_followers,n_followers_opp,followers_mean_opinion\n");
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to open target trace", e);
+        }
+    }
+
+    private void writeTargetTrace(int step, boolean[] targetPosted) {
+        if (targetTrace == null) return;
+        try {
+            for (Agent a : agentSet) {
+                if (!a.getTarget()) continue;
+                int nf = 0, nopp = 0;
+                double sum = 0.0;
+                for (int fid : admin.getFollowers(a.getId())) {
+                    double o = agentSet[fid].getOpinion();
+                    nf++;
+                    sum += o;
+                    if (o * Const.TARGET_DIRECTION < 0) nopp++;
+                }
+                targetTrace.write(step + "," + a.getId() + "," + a.getOpinion() + "," + a.getPostProb()
+                        + "," + (targetPosted[a.getId()] ? 1 : 0) + "," + nf + "," + nopp
+                        + "," + (nf > 0 ? sum / nf : Double.NaN) + "\n");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write target trace", e);
+        }
+    }
+
+    private void closeTargetTrace() {
+        if (targetTrace == null) return;
+        try {
+            targetTrace.close();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to close target trace", e);
+        }
+    }
+
+    // ── per-agent snapshot (every 1000 steps from 19000) ──────────────────────────────
+    // The standard writer only stores a 5-bin opinion histogram, too coarse for polarization
+    // indices (R3-5). Full per-agent opinions are stored at snapshot steps instead.
+    private void writeAgentSnapshot(int step) {
+        Path f = Path.of(folerPath, "agents", "agents_step_" + step + ".csv");
+        try (BufferedWriter w = Files.newBufferedWriter(f)) {
+            w.write("id,opinion,intrinsic_opinion,stubbornness,bc,postProb,is_target,n_followers\n");
+            for (Agent a : agentSet) {
+                w.write(a.getId() + "," + a.getOpinion() + "," + a.getIntrinsicOpinion() + "," + a.getStubbornness()
+                        + "," + a.getBc() + "," + a.getPostProb() + "," + (a.getTarget() ? 1 : 0)
+                        + "," + admin.getFollowers(a.getId()).size() + "\n");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write agent snapshot: " + f, e);
+        }
+    }
+
+    /**
+     * Robustness parameters that must be fixed before any object is constructed (array sizes depend on N).
+     * Keys (all optional; absent => submitted-model values):
+     *   n_agents      : N. The manipulation-target follower threshold is then set to
+     *                   follower_threshold_frac * N (default 0.10, the paper's "10% of the population").
+     *   max_followees : S_fol.
+     */
+    private static void applySizeConfig() {
+        SimConfig cfg;
+        try { cfg = new SimConfig("config.yaml"); } catch (Exception e) { return; }
+        Const.MAX_FOLLOW_CAPACITY = cfg.getTopDouble("max_followees", Const.MAX_FOLLOW_CAPACITY);
+        int n = (int) cfg.getTopDouble("n_agents", Const.NUM_OF_USER);
+        if (n != Const.NUM_OF_USER) {
+            Const.NUM_OF_USER = n;
+            Const.NUM_OF_SNS_USER = n;
+            Const.FOLLOWER_THRESHOLD = (int) Math.round(cfg.getTopDouble("follower_threshold_frac", 0.10) * n);
+        }
+        System.out.println("[CONFIG] N=" + Const.NUM_OF_USER + " S_fol=" + Const.MAX_FOLLOW_CAPACITY
+                + " follower_threshold=" + Const.FOLLOWER_THRESHOLD);
+    }
+
+    public static void main(String[] args) throws IOException {
 
         int seed = Integer.parseInt(args[0]);
         randomGenerator.init(seed);
@@ -297,13 +411,18 @@ public class OpinionDynamics {
         }
 
         Const.RANDOM_SEED = seed;
-        Const.RESULT_FOLDER_PATH = "results/run_" + seed + "_dir_" + Const.TARGET_DIRECTION + "/";
+        applySizeConfig();
+        // optional 3rd arg: experiment tag -> results/<tag>/run_*  (keeps ablation conditions apart)
+        String tag = args.length > 2 ? args[2] : "";
+        Const.RESULT_FOLDER_PATH = "results/" + (tag.isEmpty() ? "" : tag + "/")
+                + "run_" + seed + "_dir_" + Const.TARGET_DIRECTION + "/";
 
         String[] subfolders = {
             "clusterings",
             "degrees",
             "figures",
             "GEXF",
+            "agents",
             "metrics",
             "opinion",
             "posts"
@@ -322,15 +441,16 @@ public class OpinionDynamics {
                 }
             }
         } catch (Exception e) {
-            System.err.println("Failed to create result folders: " + e.getMessage());
-            e.printStackTrace();
-            return;
+            throw new IllegalStateException("Failed to create result folders", e);
         }
 
         Instant start = Instant.now();
 
         OpinionDynamics simulator = new OpinionDynamics();
-        simulator.evolve();
+        try (FeedTrace feedTrace = Boolean.getBoolean("feedTrace")
+                ? new FeedTrace(Path.of(Const.RESULT_FOLDER_PATH)) : null) {
+            simulator.evolve(feedTrace);
+        }
 
         Instant end = Instant.now();
 
