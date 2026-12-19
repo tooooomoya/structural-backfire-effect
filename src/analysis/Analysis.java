@@ -205,19 +205,18 @@ public class Analysis {
             if (agent.getTarget()) continue;
             int classId = agent.getOpinionClass();
 
-            double cRate = agent.getAverageComfortRate(); // ★ agent が持っている値を使う
+            double cRate = agent.getAverageComfortRate();
 
             this.cRateMeanArray[classId] += cRate;
-            classVarianceSum[classId] += cRate * cRate; // 後で分散を計算するため平方和を保持
+            classVarianceSum[classId] += cRate * cRate;
             agentCount[classId]++;
         }
 
-        // クラスごとの平均・分散を計算
         for (int i = 0; i < Const.NUM_OF_BINS_OF_OPINION; i++) {
             if (agentCount[i] != 0) {
                 double mean = this.cRateMeanArray[i] / agentCount[i];
                 double meanSq = classVarianceSum[i] / agentCount[i];
-                double var = meanSq - mean * mean; // 分散 = E[x^2] - (E[x])^2
+                double var = meanSq - mean * mean;
 
                 this.cRateMeanArray[i] = mean;
                 this.cRateVarArray[i] = var;

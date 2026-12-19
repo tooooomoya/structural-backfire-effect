@@ -5,13 +5,8 @@ import java.util.*;
 import rand.randomGenerator;
 
 public class BarabasiAlbertNetwork extends Network {
-    private int m; // 各ステップで新規ノードが張るリンクの本数
+    private int m;
 
-    /**
-     * コンストラクタ
-     * @param size 全ノード数
-     * @param m 新規ノード追加時に既存ノードと繋ぐ本数（例: 2〜4程度が一般的）
-     */
     public BarabasiAlbertNetwork(int size, int m) {
         super(size);
         this.m = m;
@@ -21,14 +16,10 @@ public class BarabasiAlbertNetwork extends Network {
     public void makeNetwork(Agent[] agentSet) {
         System.out.println("start making Barabasi-Albert network");
 
-        // 優先的選択（Preferential Attachment）を実現するためのリスト
-        // ノードIDがその次数分だけ重複して格納される "ルーレット" の役割
         List<Integer> degreePool = new ArrayList<>();
 
         int n = getSize();
         
-        // 初期ネットワークの作成（m個のノードによる完全グラフ）
-        // 最初の数個のノードがないと接続先がないため
         int initialNodes = m + 1;
         if (initialNodes > n) initialNodes = n;
 
@@ -66,11 +57,7 @@ public class BarabasiAlbertNetwork extends Network {
         }
     }
 
-    /**
-     * リンク設定のヘルパーメソッド（親クラスのsetEdgeをラップ）
-     */
     private void addEdge(int u, int v) {
-        // 親クラスの実装に合わせて重みを1に設定
         setEdge(u, v, 1);
     }
 }

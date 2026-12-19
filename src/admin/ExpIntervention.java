@@ -9,14 +9,12 @@ public class ExpIntervention {
     private int n;
     private int[] followerNumArray;
 
-    // コンストラクタ
     public ExpIntervention(int userNum, double[][] W) {
         this.n = userNum;
         this.followerNumArray = new int[n];
         calculateFollowerCounts(W);
     }
 
-    // 隣接行列Wからフォロワー数を計算
     private void calculateFollowerCounts(double[][] W) {
         Arrays.fill(this.followerNumArray, 0);
         for (int i = 0; i < n; i++) {
@@ -28,7 +26,6 @@ public class ExpIntervention {
         }
     }
 
-    // フォロワー数のランキングを取得
     private List<Map.Entry<Integer, Integer>> getFollowerRanking() {
         List<Map.Entry<Integer, Integer>> rankingList = new ArrayList<>();
 
@@ -36,13 +33,11 @@ public class ExpIntervention {
             rankingList.add(new AbstractMap.SimpleEntry<>(i, followerNumArray[i]));
         }
 
-        // 降順にソート
         rankingList.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
 
         return rankingList;
     }
 
-    // --- 実験介入用のメソッド群 ---
 
     // Returns a randomly selected moderate influencer whose follower count
     // meets the 10% floor, so structural type varies naturally across seeds.
@@ -85,9 +80,7 @@ public class ExpIntervention {
         return result;
     }
 
-    // トップインフルエンサーを取得
     public List<Integer> getTopInfluencers(int topK) {
-        // 必要に応じてフォロワー数を再計算する場合はここに calculateFollowerCounts(W) を入れる
         List<Map.Entry<Integer, Integer>> rankingList = getFollowerRanking();
         List<Integer> topInfluencers = new ArrayList<>();
 

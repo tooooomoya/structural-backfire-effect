@@ -19,7 +19,6 @@ public class GephiReader {
             Document doc = dBuilder.parse(inputFile);
             doc.getDocumentElement().normalize();
 
-            // --- エッジ読み込み ---
             NodeList edgeList = doc.getElementsByTagNameNS("http://gexf.net/1.3", "edge");
             for (int i = 0; i < edgeList.getLength(); i++) {
                 Element edgeElem = (Element) edgeList.item(i);

@@ -40,7 +40,6 @@ public class CustomNetwork extends Network {
         double[][] tempMatrix = getAdjacencyMatrix();
         int size = getSize();
 
-        // 正規化
         for (int i = 0; i < size; i++) {
             double rowSum = 0.0;
             for (int j = 0; j < size; j++) {
